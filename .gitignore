@@ -1,0 +1,25 @@
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# OS / Office temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*.pptx
+~$*.docx
+
+# Heavy local media & generated PPTX inside actual working projects
+# (Keep storyboard.md tracked in Git for text history; keep heavy images/PPTX local only)
+projects/*/images/*
+!projects/*/images/.gitkeep
+projects/*/output/*
+!projects/*/output/.gitkeep
+
+# Optional: ignore video files anywhere in the repo
+*.mp4
+*.mov
+*.mkv
+*.avi
