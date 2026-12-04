@@ -1,6 +1,7 @@
 ---
 title: 2026-3-iconicbymistake
 subtitle: 댄스 퍼포먼스 촬영 스토리보드
+lang: ko
 date: 2026-12-04
 version: v1.0
 runtime: 2:30+
@@ -8,7 +9,7 @@ theme: light
 cuts_per_slide: 1
 ---
 
-# 2026-3-iconicbymistake — 촬영 스토리보드
+# 2026-3-iconicbymistake — 촬영 스토리보드 (한국어)
 
 | 컷 | 타임코드 / 구간 | 화면 스케치 | 샷 사이즈 / 카메라 워크 | 연출 및 촬영 디렉션 |
 | --- | --- | --- | --- | --- |

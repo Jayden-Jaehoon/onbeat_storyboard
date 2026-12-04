@@ -1,6 +1,7 @@
 ---
 title: sample-performance (예시)
 subtitle: OnBeat 스토리보드 경량 예시 (단일/복수/대기 이미지 데모)
+lang: ko
 date: 2026-12-04
 version: v1.0
 runtime: 0:30
@@ -8,7 +9,7 @@ theme: light
 cuts_per_slide: 1
 ---
 
-# sample-performance — 스토리보드 예시
+# sample-performance — 스토리보드 예시 (한국어)
 
 이 폴더는 GitHub에 포함되는 **경량 예시 프로젝트**입니다. 실제 로컬 프로젝트(`projects/`)에서는 이 구조를 그대로 따라하되, 고용량 캡처 사진과 최종 `.pptx`는 `.gitignore`로 자동 제외됩니다.
 
@@ -23,4 +24,4 @@ cuts_per_slide: 1
 ### 촬영 현장 체크리스트 (예시)
 
 * **컷 #02 (2장 시퀀스):** 시작 포즈(`02-1`)에서 포인트 다운 동작(`02-2`)까지 카메라 진폭이 충분히 느껴지도록 리허설 확인.
-* **로컬 프로젝트 운영 팁:** 실제 프로젝트는 `projects/<프로젝트명>/` 폴더에서 작업하며, 캡처 이미지 추가 후 `build_pptx.py`를 다시 실행하면 즉시 반영됩니다.
+* **다국어 운영 팁:** `storyboard.ko.md`, `storyboard.en.md`, `storyboard.ja.md`가 `images/` 폴더 1세트를 공유하며, `build_pptx.py`를 실행하면 3개 언어 `.pptx`가 한 번에 생성됩니다.

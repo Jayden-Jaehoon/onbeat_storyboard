@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
 OnBeat Dance Performance Storyboard -> 16:9 Light-Mode PowerPoint (.pptx) Builder.
+Supports Korean (ko), English (en), and Japanese (ja) storyboard versions sharing one images/ folder.
 
 Usage:
-    python build_pptx.py <project_dir> [--output <path>]
+    python build_pptx.py <project_dir> [--lang all|ko|en|ja] [--output <path>]
 
 Example:
     python .agents/skills/dance-storyboard/scripts/build_pptx.py projects/2026-3-iconicbymistake
@@ -29,10 +30,69 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
 # ---------------------------------------------------------------------------
-# Theme & Typography Constants (Light Mode, Print-Friendly)
+# Theme, Localization & Typography Constants (Light Mode, Print-Friendly)
 # ---------------------------------------------------------------------------
 
-FONT_MAIN = "Malgun Gothic"
+SUPPORTED_LANGS = ("ko", "en", "ja")
+
+LOCALE: Dict[str, Dict[str, str]] = {
+    "ko": {
+        "font": "Malgun Gothic",
+        "default_subtitle": "댄스 퍼포먼스 촬영 스토리보드",
+        "cuts_count": "{n} 컷",
+        "images_attached": "{attached} / {total} 컷 ({imgs}장)",
+        "cut_overview_header": "CUT OVERVIEW  (타임코드 · 구간 요약)",
+        "more_cuts": "... 외 {rem}컷",
+        "waiting_title": "캡처 이미지 대기 중",
+        "waiting_hint": "images/{n:02d}.png  또는  images/{n:02d}-1.png, {n:02d}-2.png",
+        "memo_prefix": "메모: ",
+        "direction_header": "연출 및 촬영 디렉션",
+        "checklist_title": "촬영 현장 체크리스트 및 추가 촬영 옵션",
+        "onset_notes": "ON-SET NOTES  (현장 수기 메모)",
+        "footer_checklist": "OnBeat Storyboard  |  Filming Checklist",
+    },
+    "en": {
+        "font": "Segoe UI",
+        "default_subtitle": "Dance Performance Filming Storyboard",
+        "cuts_count": "{n} Cuts",
+        "images_attached": "{attached} / {total} Cuts ({imgs} imgs)",
+        "cut_overview_header": "CUT OVERVIEW  (Timecode · Section Summary)",
+        "more_cuts": "... +{rem} more cuts",
+        "waiting_title": "Waiting for Capture Image",
+        "waiting_hint": "images/{n:02d}.png  or  images/{n:02d}-1.png, {n:02d}-2.png",
+        "memo_prefix": "Note: ",
+        "direction_header": "DIRECTING & FILMING NOTES",
+        "checklist_title": "On-Set Filming Checklist & Optional Takes",
+        "onset_notes": "ON-SET NOTES",
+        "footer_checklist": "OnBeat Storyboard  |  Filming Checklist",
+    },
+    "ja": {
+        "font": "Meiryo",
+        "default_subtitle": "ダンスパフォーマンス撮影ストーリーボード",
+        "cuts_count": "{n} カット",
+        "images_attached": "{attached} / {total} カット ({imgs}枚)",
+        "cut_overview_header": "CUT OVERVIEW  (タイムコード・セクション概要)",
+        "more_cuts": "... 他 {rem}カット",
+        "waiting_title": "キャプチャ画像 待機中",
+        "waiting_hint": "images/{n:02d}.png  または  images/{n:02d}-1.png, {n:02d}-2.png",
+        "memo_prefix": "メモ: ",
+        "direction_header": "演出・撮影ディレクション",
+        "checklist_title": "撮影現場チェックリスト・追加撮影オプション",
+        "onset_notes": "ON-SET NOTES  (現場手書きメモ)",
+        "footer_checklist": "OnBeat Storyboard  |  Filming Checklist",
+    },
+}
+
+PLACEHOLDER_SKIP_TOKENS = (
+    "이미지 첨부",
+    "이미지 미첨부",
+    "attach image",
+    "no image",
+    "image pending",
+    "画像添付",
+    "画像未添付",
+)
+
 SLIDE_WIDTH = Inches(13.333)
 SLIDE_HEIGHT = Inches(7.5)
 
@@ -79,6 +139,7 @@ class ChecklistItem:
 @dataclass
 class StoryboardDoc:
     title: str
+    lang: str = "ko"
     subtitle: str = "댄스 퍼포먼스 촬영 스토리보드"
     doc_date: str = field(default_factory=lambda: date.today().isoformat())
     version: str = "v1.0"
@@ -121,9 +182,24 @@ def _parse_frontmatter(text: str) -> Tuple[Dict[str, str], str]:
     return meta, text
 
 
-def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
+def _infer_lang_from_path(md_path: Path) -> Optional[str]:
+    name = md_path.name.lower()
+    for lang in SUPPORTED_LANGS:
+        if name in {f"storyboard.{lang}.md", f"storyboard_{lang}.md"}:
+            return lang
+    return None
+
+
+def parse_storyboard_md(
+    md_path: Path, fallback_title: str, forced_lang: Optional[str] = None
+) -> StoryboardDoc:
     raw = md_path.read_text(encoding="utf-8")
     meta, body = _parse_frontmatter(raw)
+
+    lang = (forced_lang or meta.get("lang") or _infer_lang_from_path(md_path) or "ko").lower()
+    if lang not in LOCALE:
+        lang = "ko"
+    loc = LOCALE[lang]
 
     title = meta.get("title", "")
     if not title:
@@ -132,7 +208,8 @@ def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
 
     doc = StoryboardDoc(
         title=title,
-        subtitle=meta.get("subtitle", "댄스 퍼포먼스 촬영 스토리보드"),
+        lang=lang,
+        subtitle=meta.get("subtitle", loc["default_subtitle"]),
         doc_date=meta.get("date", date.today().isoformat()),
         version=meta.get("version", "v1.0"),
         runtime=meta.get("runtime", ""),
@@ -144,8 +221,8 @@ def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
     for line in lines:
         stripped = line.strip()
 
-        # Detect checklist section heading
-        if re.match(r"^#{2,4}\s+.*체크리스트", stripped):
+        # Detect checklist section heading (KO / EN / JA)
+        if re.match(r"^#{2,4}\s+.*(체크리스트|checklist|チェックリスト)", stripped, flags=re.IGNORECASE):
             in_checklist = True
             continue
         if in_checklist and re.match(r"^#{1,4}\s+", stripped):
@@ -157,10 +234,11 @@ def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
                 item_raw = bullet.group(1).strip()
                 bold_prefix = re.match(r"^\*\*([^*]+)\*\*\s*(.*)$", item_raw)
                 if bold_prefix:
-                    lbl = _strip_md(bold_prefix.group(1)).rstrip(":")
-                    det = _strip_md(bold_prefix.group(2)).lstrip(":").strip()
-                elif ":" in item_raw:
-                    lbl, det = item_raw.split(":", 1)
+                    lbl = _strip_md(bold_prefix.group(1)).rstrip(":：")
+                    det = _strip_md(bold_prefix.group(2)).lstrip(":：").strip()
+                elif ":" in item_raw or "：" in item_raw:
+                    sep = "：" if "：" in item_raw and (":" not in item_raw or item_raw.index("：") < item_raw.index(":")) else ":"
+                    lbl, det = item_raw.split(sep, 1)
                     lbl, det = _strip_md(lbl), _strip_md(det)
                 else:
                     lbl, det = "", _strip_md(item_raw)
@@ -176,7 +254,7 @@ def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
             if all(re.match(r"^:?-{2,}:?$", c.replace(" ", "")) for c in cells):
                 continue
             first_clean = _strip_md(cells[0])
-            if first_clean in {"컷", "Cut", "CUT", "No", "번호"}:
+            if first_clean in {"컷", "Cut", "CUT", "No", "번호", "カット", "#"}:
                 continue
 
             num_match = re.search(r"(\d+)", first_clean)
@@ -188,7 +266,7 @@ def parse_storyboard_md(md_path: Path, fallback_title: str) -> StoryboardDoc:
             tc_lines = _split_br_lines(cells[1])
             timecode = tc_lines[0] if tc_lines else ""
             section = " ".join(tc_lines[1:]) if len(tc_lines) > 1 else ""
-            section = section.strip("() ")
+            section = section.strip("()（） ")
 
             sketch_note = _strip_md(cells[2])
 
@@ -350,6 +428,7 @@ def _add_textbox(
     width: float,
     height: float,
     text: str,
+    font_name: str = "Malgun Gothic",
     font_size: float = 12,
     bold: bool = False,
     color: RGBColor = C_TEXT,
@@ -370,7 +449,7 @@ def _add_textbox(
     p.alignment = align
     run = p.add_run()
     run.text = text
-    run.font.name = FONT_MAIN
+    run.font.name = font_name
     run.font.size = Pt(font_size)
     run.font.bold = bold
     run.font.color.rgb = color
@@ -413,19 +492,31 @@ def _add_contained_image(
 # ---------------------------------------------------------------------------
 
 def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, List[Path]]) -> None:
+    loc = LOCALE[doc.lang]
+    font = loc["font"]
+
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_bg(slide, C_BG)
 
     # Left vertical accent bar
     _add_rect(slide, 0.0, 0.0, 0.22, 7.5, fill_color=C_PRIMARY)
 
-    # Top category badge
+    # Top category badge + Language pill
     badge = _add_rect(slide, 0.85, 0.72, 3.55, 0.40, fill_color=C_ACCENT_SOFT, line_color=C_BORDER, rounded=True)
     badge.adjustments[0] = 0.45
     _add_textbox(
         slide, 0.85, 0.72, 3.55, 0.40,
         "DANCE PERFORMANCE STORYBOARD",
-        font_size=10.5, bold=True, color=C_BLUE,
+        font_name=font, font_size=10.5, bold=True, color=C_BLUE,
+        align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
+    )
+
+    lang_pill = _add_rect(slide, 4.55, 0.72, 0.88, 0.40, fill_color=C_PRIMARY, rounded=True)
+    lang_pill.adjustments[0] = 0.45
+    _add_textbox(
+        slide, 4.55, 0.72, 0.88, 0.40,
+        doc.lang.upper(),
+        font_name=font, font_size=10.5, bold=True, color=C_WHITE,
         align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
 
@@ -433,12 +524,12 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
     _add_textbox(
         slide, 0.85, 1.35, 11.6, 1.05,
         doc.title,
-        font_size=36, bold=True, color=C_TEXT,
+        font_name=font, font_size=36, bold=True, color=C_TEXT,
     )
     _add_textbox(
         slide, 0.85, 2.30, 11.6, 0.55,
         doc.subtitle,
-        font_size=17, bold=False, color=C_TEXT_SUB,
+        font_name=font, font_size=17, bold=False, color=C_TEXT_SUB,
     )
 
     # Divider
@@ -448,9 +539,12 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
     attached_cuts = sum(1 for c in doc.cuts if c.cut_num in img_map)
     total_images = sum(len(img_map.get(c.cut_num, [])) for c in doc.cuts)
     cards = [
-        ("TOTAL CUTS", f"{len(doc.cuts)} 컷"),
+        ("TOTAL CUTS", loc["cuts_count"].format(n=len(doc.cuts))),
         ("RUNTIME", doc.runtime or "-"),
-        ("IMAGES ATTACHED", f"{attached_cuts} / {len(doc.cuts)} 컷 ({total_images}장)"),
+        (
+            "IMAGES ATTACHED",
+            loc["images_attached"].format(attached=attached_cuts, total=len(doc.cuts), imgs=total_images),
+        ),
         ("VERSION / DATE", f"{doc.version}  ·  {doc.doc_date}"),
     ]
     card_w = 2.75
@@ -458,15 +552,22 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
     for idx, (label, val) in enumerate(cards):
         cx = 0.85 + idx * (card_w + card_gap)
         _add_rect(slide, cx, 3.28, card_w, 1.05, fill_color=C_SURFACE, line_color=C_BORDER, rounded=True)
-        _add_textbox(slide, cx + 0.16, 3.40, card_w - 0.32, 0.28, label, font_size=9.5, bold=True, color=C_BLUE)
-        _add_textbox(slide, cx + 0.16, 3.72, card_w - 0.32, 0.48, val, font_size=14.5, bold=True, color=C_TEXT)
+        _add_textbox(
+            slide, cx + 0.16, 3.40, card_w - 0.32, 0.28,
+            label, font_name=font, font_size=9.5, bold=True, color=C_BLUE,
+        )
+        val_size = 13.5 if len(val) > 18 else 14.5
+        _add_textbox(
+            slide, cx + 0.16, 3.72, card_w - 0.32, 0.48,
+            val, font_name=font, font_size=val_size, bold=True, color=C_TEXT,
+        )
 
     # Compact Cut Overview Box
     _add_rect(slide, 0.85, 4.62, 11.65, 2.15, fill_color=C_SURFACE, line_color=C_BORDER_LIGHT, rounded=True)
     _add_textbox(
         slide, 1.05, 4.74, 11.2, 0.32,
-        "CUT OVERVIEW  (타임코드 · 구간 요약)",
-        font_size=10, bold=True, color=C_PRIMARY,
+        loc["cut_overview_header"],
+        font_name=font, font_size=10, bold=True, color=C_PRIMARY,
     )
 
     # Display up to 24 cuts across 3 columns cleanly
@@ -484,7 +585,7 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
             sec = f" {c.section}" if c.section else ""
             lines_txt.append(f"{c.cut_label}  {c.timecode}{sec}")
         if c_idx == cols - 1 and len(doc.cuts) > max_items:
-            lines_txt.append(f"... 외 {len(doc.cuts) - max_items}컷")
+            lines_txt.append(loc["more_cuts"].format(rem=len(doc.cuts) - max_items))
         _add_textbox(
             slide,
             1.05 + c_idx * (col_w + 0.16),
@@ -492,7 +593,8 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
             col_w,
             1.60,
             "\n".join(lines_txt),
-            font_size=8.8,
+            font_name=font,
+            font_size=8.6,
             color=C_TEXT_SUB,
             margin=(0.02, 0.02, 0.02, 0.02),
         )
@@ -500,12 +602,14 @@ def build_cover_slide(prs: Presentation, doc: StoryboardDoc, img_map: Dict[int, 
     # Footer
     _add_textbox(
         slide, 0.85, 7.05, 11.65, 0.28,
-        "OnBeat Storyboard Studio  |  1 Cut per Slide  ·  Light Mode (Print Ready)",
-        font_size=9, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
+        f"OnBeat Storyboard Studio ({doc.lang.upper()})  |  1 Cut per Slide  ·  Light Mode (Print Ready)",
+        font_name=font, font_size=9, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
     )
 
 
-def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
+def _render_visual_area(slide, doc: StoryboardDoc, cut: CutItem, images: List[Path]) -> None:
+    loc = LOCALE[doc.lang]
+    font = loc["font"]
     area_x, area_y, area_w, area_h = 0.55, 1.18, 12.233, 4.10
 
     if not images:
@@ -521,24 +625,25 @@ def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
         _add_textbox(
             slide, ph_x + 0.4, area_y + 1.22, ph_w - 0.8, 0.34,
             "SCREEN SKETCH / CAPTURE FRAME",
-            font_size=10.5, bold=True, color=C_TEXT_MUTED, align=PP_ALIGN.CENTER,
+            font_name=font, font_size=10.5, bold=True, color=C_TEXT_MUTED, align=PP_ALIGN.CENTER,
         )
         _add_textbox(
             slide, ph_x + 0.4, area_y + 1.60, ph_w - 0.8, 0.48,
-            "캡처 이미지 대기 중",
-            font_size=18, bold=True, color=C_TEXT_SUB, align=PP_ALIGN.CENTER,
+            loc["waiting_title"],
+            font_name=font, font_size=18, bold=True, color=C_TEXT_SUB, align=PP_ALIGN.CENTER,
         )
-        hint = f"images/{cut.cut_num:02d}.png  또는  images/{cut.cut_num:02d}-1.png, {cut.cut_num:02d}-2.png"
+        hint = loc["waiting_hint"].format(n=cut.cut_num)
         _add_textbox(
             slide, ph_x + 0.4, area_y + 2.16, ph_w - 0.8, 0.40,
             hint,
-            font_size=11.5, color=C_BLUE, align=PP_ALIGN.CENTER,
+            font_name=font, font_size=11.5, color=C_BLUE, align=PP_ALIGN.CENTER,
         )
-        if cut.sketch_note and "이미지 첨부" not in cut.sketch_note:
+        lower_note = cut.sketch_note.lower()
+        if cut.sketch_note and not any(tok in lower_note for tok in PLACEHOLDER_SKIP_TOKENS):
             _add_textbox(
                 slide, ph_x + 0.4, area_y + 2.66, ph_w - 0.8, 0.55,
-                f"메모: {cut.sketch_note}",
-                font_size=10, color=C_TEXT_MUTED, align=PP_ALIGN.CENTER,
+                f"{loc['memo_prefix']}{cut.sketch_note}",
+                font_name=font, font_size=10, color=C_TEXT_MUTED, align=PP_ALIGN.CENTER,
             )
         return
 
@@ -557,7 +662,7 @@ def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
         _add_textbox(
             slide, frame_x + 0.14, area_y + 0.04, frame_w - 0.28, 0.28,
             f"FRAME 1  ·  {images[0].name}",
-            font_size=9.5, bold=True, color=C_TEXT_SUB, valign=MSO_ANCHOR.MIDDLE,
+            font_name=font, font_size=9.5, bold=True, color=C_TEXT_SUB, valign=MSO_ANCHOR.MIDDLE,
         )
         _add_contained_image(
             slide, images[0],
@@ -583,7 +688,7 @@ def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
             _add_textbox(
                 slide, cx + 0.14, area_y + 0.04, card_w - 0.28, 0.30,
                 f"FRAME {idx}  ·  {img_path.name}",
-                font_size=9.5, bold=True, color=C_PRIMARY if idx == 1 else C_BLUE,
+                font_name=font, font_size=9.5, bold=True, color=C_PRIMARY if idx == 1 else C_BLUE,
                 valign=MSO_ANCHOR.MIDDLE,
             )
             _add_contained_image(
@@ -597,7 +702,7 @@ def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
         _add_textbox(
             slide, arrow_x, area_y + (area_h / 2.0) - 0.25, arrow_gap, 0.50,
             "→",
-            font_size=22, bold=True, color=C_BLUE,
+            font_name=font, font_size=22, bold=True, color=C_BLUE,
             align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
         )
         return
@@ -623,7 +728,7 @@ def _render_visual_area(slide, cut: CutItem, images: List[Path]) -> None:
         _add_textbox(
             slide, cx + 0.10, cy + 0.02, cell_w - 0.20, 0.26,
             f"FRAME {idx + 1}  ·  {img_path.name}",
-            font_size=8.5, bold=True, color=C_TEXT_SUB, valign=MSO_ANCHOR.MIDDLE,
+            font_name=font, font_size=8.5, bold=True, color=C_TEXT_SUB, valign=MSO_ANCHOR.MIDDLE,
         )
         _add_contained_image(
             slide, img_path,
@@ -640,6 +745,9 @@ def build_cut_slide(
     total: int,
     images: List[Path],
 ) -> None:
+    loc = LOCALE[doc.lang]
+    font = loc["font"]
+
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_bg(slide, C_BG)
 
@@ -649,16 +757,17 @@ def build_cut_slide(
     _add_textbox(
         slide, 0.55, 0.36, 1.48, 0.52,
         f"CUT {cut.cut_label}",
-        font_size=14.5, bold=True, color=C_WHITE,
+        font_name=font, font_size=14.5, bold=True, color=C_WHITE,
         align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
 
     # Section title
     section_title = cut.section if cut.section else f"Cut {cut.cut_label}"
+    sec_font = 18.5 if len(section_title) <= 28 else 16.0
     _add_textbox(
         slide, 2.18, 0.36, 6.20, 0.52,
         section_title,
-        font_size=19, bold=True, color=C_TEXT,
+        font_name=font, font_size=sec_font, bold=True, color=C_TEXT,
         valign=MSO_ANCHOR.MIDDLE,
     )
 
@@ -671,7 +780,7 @@ def build_cut_slide(
     _add_textbox(
         slide, 8.55, 0.38, 2.75, 0.48,
         f"TC  {cut.timecode}",
-        font_size=13.5, bold=True, color=C_BLUE,
+        font_name=font, font_size=13.5, bold=True, color=C_BLUE,
         align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
 
@@ -679,7 +788,7 @@ def build_cut_slide(
     _add_textbox(
         slide, 11.42, 0.38, 1.36, 0.48,
         f"{index:02d} / {total:02d}",
-        font_size=13, bold=True, color=C_TEXT_MUTED,
+        font_name=font, font_size=13, bold=True, color=C_TEXT_MUTED,
         align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.MIDDLE,
     )
 
@@ -687,7 +796,7 @@ def build_cut_slide(
     _add_rect(slide, 0.55, 1.02, 12.233, 0.02, fill_color=C_BORDER_LIGHT)
 
     # --- Visual Frame Area ---
-    _render_visual_area(slide, cut, images)
+    _render_visual_area(slide, doc, cut, images)
 
     # --- Bottom Direction Panel ---
     panel_y = 5.44
@@ -702,25 +811,27 @@ def build_cut_slide(
     _add_textbox(
         slide, 0.72, panel_y + 0.10, left_w - 0.34, 0.24,
         "SHOT SIZE",
-        font_size=8.8, bold=True, color=C_BLUE,
+        font_name=font, font_size=8.8, bold=True, color=C_BLUE,
     )
-    shot_font = 13.5 if len(cut.shot_size) <= 24 else 11.5
+    shot_limit = 28 if doc.lang == "en" else 22
+    shot_font = 13.0 if len(cut.shot_size) <= shot_limit else 11.0
     _add_textbox(
         slide, 0.72, panel_y + 0.32, left_w - 0.34, 0.44,
         cut.shot_size or "-",
-        font_size=shot_font, bold=True, color=C_TEXT,
+        font_name=font, font_size=shot_font, bold=True, color=C_TEXT,
     )
     _add_rect(slide, 0.72, panel_y + 0.82, left_w - 0.34, 0.015, fill_color=C_BORDER_LIGHT)
     _add_textbox(
         slide, 0.72, panel_y + 0.90, left_w - 0.34, 0.24,
         "CAMERA WORK",
-        font_size=8.8, bold=True, color=C_BLUE,
+        font_name=font, font_size=8.8, bold=True, color=C_BLUE,
     )
-    cam_font = 12.0 if len(cut.camera_work) <= 32 else 10.5
+    cam_limit = 38 if doc.lang == "en" else 30
+    cam_font = 11.5 if len(cut.camera_work) <= cam_limit else 10.0
     _add_textbox(
         slide, 0.72, panel_y + 1.12, left_w - 0.34, 0.48,
         cut.camera_work or "-",
-        font_size=cam_font, bold=False, color=C_TEXT,
+        font_name=font, font_size=cam_font, bold=False, color=C_TEXT,
     )
 
     # Right Card: Directing & Filming Notes
@@ -732,33 +843,39 @@ def build_cut_slide(
     )
     _add_textbox(
         slide, right_x + 0.20, panel_y + 0.12, right_w - 0.40, 0.26,
-        "연출 및 촬영 디렉션",
-        font_size=9.5, bold=True, color=C_PRIMARY,
+        loc["direction_header"],
+        font_name=font, font_size=9.5, bold=True, color=C_PRIMARY,
     )
     dir_len = len(cut.direction)
-    dir_font = 13.5 if dir_len <= 85 else (12.0 if dir_len <= 130 else 10.8)
+    if doc.lang == "en":
+        dir_font = 12.5 if dir_len <= 135 else (11.0 if dir_len <= 210 else 9.8)
+    else:
+        dir_font = 13.0 if dir_len <= 85 else (11.5 if dir_len <= 130 else 10.2)
     _add_textbox(
         slide, right_x + 0.20, panel_y + 0.42, right_w - 0.40, panel_h - 0.52,
         cut.direction or "-",
-        font_size=dir_font, bold=False, color=C_TEXT,
+        font_name=font, font_size=dir_font, bold=False, color=C_TEXT,
     )
 
     # Footer
     _add_textbox(
         slide, 0.55, 7.20, 6.0, 0.22,
         doc.title,
-        font_size=8.5, color=C_TEXT_MUTED,
+        font_name=font, font_size=8.5, color=C_TEXT_MUTED,
     )
     _add_textbox(
         slide, 6.78, 7.20, 6.0, 0.22,
-        f"OnBeat Storyboard  |  {cut.cut_label}  ({cut.timecode})",
-        font_size=8.5, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
+        f"OnBeat Storyboard ({doc.lang.upper()})  |  {cut.cut_label}  ({cut.timecode})",
+        font_name=font, font_size=8.5, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
     )
 
 
 def build_checklist_slide(prs: Presentation, doc: StoryboardDoc) -> None:
     if not doc.checklist:
         return
+
+    loc = LOCALE[doc.lang]
+    font = loc["font"]
 
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_bg(slide, C_BG)
@@ -769,13 +886,13 @@ def build_checklist_slide(prs: Presentation, doc: StoryboardDoc) -> None:
     _add_textbox(
         slide, 0.55, 0.36, 1.75, 0.52,
         "CHECKLIST",
-        font_size=13.5, bold=True, color=C_WHITE,
+        font_name=font, font_size=13.5, bold=True, color=C_WHITE,
         align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
     _add_textbox(
-        slide, 2.45, 0.36, 8.5, 0.52,
-        "촬영 현장 체크리스트 및 추가 촬영 옵션",
-        font_size=19, bold=True, color=C_TEXT,
+        slide, 2.45, 0.36, 9.5, 0.52,
+        loc["checklist_title"],
+        font_name=font, font_size=18.5, bold=True, color=C_TEXT,
         valign=MSO_ANCHOR.MIDDLE,
     )
     _add_rect(slide, 0.55, 1.02, 12.233, 0.02, fill_color=C_BORDER_LIGHT)
@@ -797,18 +914,19 @@ def build_checklist_slide(prs: Presentation, doc: StoryboardDoc) -> None:
             _add_textbox(
                 slide, 1.30, y + 0.14, 11.2, 0.32,
                 item.label,
-                font_size=13, bold=True, color=C_PRIMARY,
+                font_name=font, font_size=12.5, bold=True, color=C_PRIMARY,
             )
+            detail_font = 11.2 if doc.lang == "en" else 11.8
             _add_textbox(
                 slide, 1.30, y + 0.46, 11.2, item_h - 0.54,
                 item.detail,
-                font_size=12, color=C_TEXT,
+                font_name=font, font_size=detail_font, color=C_TEXT,
             )
         else:
             _add_textbox(
                 slide, 1.30, y + 0.16, 11.2, item_h - 0.32,
                 item.detail,
-                font_size=12.5, color=C_TEXT, valign=MSO_ANCHOR.MIDDLE,
+                font_name=font, font_size=12.0, color=C_TEXT, valign=MSO_ANCHOR.MIDDLE,
             )
         y += item_h + 0.18
 
@@ -821,39 +939,69 @@ def build_checklist_slide(prs: Presentation, doc: StoryboardDoc) -> None:
             fill_color=C_BG, line_color=C_BORDER, line_width_pt=1.0, rounded=True, dashed=True,
         )
         _add_textbox(
-            slide, 0.78, notes_top + 0.12, 5.0, 0.30,
-            "ON-SET NOTES  (현장 수기 메모)",
-            font_size=9.5, bold=True, color=C_TEXT_MUTED,
+            slide, 0.78, notes_top + 0.12, 6.0, 0.30,
+            loc["onset_notes"],
+            font_name=font, font_size=9.5, bold=True, color=C_TEXT_MUTED,
         )
 
     # Footer
     _add_textbox(
         slide, 0.55, 7.20, 6.0, 0.22,
         doc.title,
-        font_size=8.5, color=C_TEXT_MUTED,
+        font_name=font, font_size=8.5, color=C_TEXT_MUTED,
     )
     _add_textbox(
         slide, 6.78, 7.20, 6.0, 0.22,
-        "OnBeat Storyboard  |  Filming Checklist",
-        font_size=8.5, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
+        f"{loc['footer_checklist']} ({doc.lang.upper()})",
+        font_name=font, font_size=8.5, color=C_TEXT_MUTED, align=PP_ALIGN.RIGHT,
     )
 
 
 # ---------------------------------------------------------------------------
-# Main Entrypoint
+# Discovery & Main Entrypoint
 # ---------------------------------------------------------------------------
 
-def build_storyboard_pptx(project_dir: Path, output_path: Optional[Path] = None) -> int:
-    md_path = project_dir / "storyboard.md"
-    if not md_path.exists():
-        print(f"[ERROR] storyboard.md not found in: {project_dir}", file=sys.stderr)
-        return 1
+def discover_storyboard_files(project_dir: Path, lang_filter: str = "all") -> List[Tuple[str, Path, Path]]:
+    """
+    Find storyboard markdown files in project_dir.
+    Returns list of (lang, md_path, default_output_path).
+    Supports:
+      - Multilingual: storyboard.ko.md, storyboard.en.md, storyboard.ja.md
+        (also storyboard_ko.md, storyboard_en.md, storyboard_ja.md)
+      - Legacy single-file: storyboard.md
+    """
+    targets: List[Tuple[str, Path, Path]] = []
+    langs_to_check = SUPPORTED_LANGS if lang_filter == "all" else (lang_filter,)
 
+    for lang in langs_to_check:
+        candidates = [
+            project_dir / f"storyboard.{lang}.md",
+            project_dir / f"storyboard_{lang}.md",
+        ]
+        found = next((p for p in candidates if p.exists()), None)
+        if found:
+            targets.append((lang, found, project_dir / "output" / f"storyboard_{lang}.pptx"))
+
+    if not targets:
+        legacy_md = project_dir / "storyboard.md"
+        if legacy_md.exists():
+            inferred = "ko" if lang_filter == "all" else lang_filter
+            out_name = "storyboard.pptx" if lang_filter == "all" else f"storyboard_{inferred}.pptx"
+            targets.append((inferred, legacy_md, project_dir / "output" / out_name))
+
+    return targets
+
+
+def build_single_pptx(
+    project_dir: Path,
+    md_path: Path,
+    out_path: Path,
+    forced_lang: Optional[str] = None,
+) -> int:
     images_dir = project_dir / "images"
-    out_path = output_path or (project_dir / "output" / "storyboard.pptx")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    doc = parse_storyboard_md(md_path, fallback_title=project_dir.name)
+    doc = parse_storyboard_md(md_path, fallback_title=project_dir.name, forced_lang=forced_lang)
     if not doc.cuts:
         print(f"[ERROR] No cuts parsed from {md_path}", file=sys.stderr)
         return 1
@@ -884,7 +1032,8 @@ def build_storyboard_pptx(project_dir: Path, output_path: Optional[Path] = None)
     size_kb = out_path.stat().st_size / 1024.0
 
     print("=" * 60)
-    print(f"Project   : {doc.title}")
+    print(f"Project   : {doc.title} [{doc.lang.upper()}]")
+    print(f"Source    : {md_path.name}")
     print(f"Output    : {out_path} ({size_kb:.1f} KB)")
     print(f"Slides    : {len(prs.slides)} (Cover 1 + Cuts {len(doc.cuts)} + Checklist {1 if doc.checklist else 0})")
     print(f"Images    : 1-image cuts={single_cnt}, multi-image cuts={multi_cnt}, placeholders={len(missing_cuts)}")
@@ -898,12 +1047,49 @@ def build_storyboard_pptx(project_dir: Path, output_path: Optional[Path] = None)
     return 0
 
 
+def build_storyboard_pptx(
+    project_dir: Path,
+    lang: str = "all",
+    output_path: Optional[Path] = None,
+) -> int:
+    targets = discover_storyboard_files(project_dir, lang_filter=lang)
+    if not targets:
+        print(
+            f"[ERROR] No storyboard markdown files found in: {project_dir} "
+            f"(expected storyboard.ko.md / storyboard.en.md / storyboard.ja.md or storyboard.md)",
+            file=sys.stderr,
+        )
+        return 1
+
+    if output_path and len(targets) > 1:
+        print("[ERROR] --output can only be used when building a single language (--lang ko|en|ja).", file=sys.stderr)
+        return 1
+
+    rc = 0
+    for target_lang, md_path, default_out in targets:
+        out_path = output_path or default_out
+        res = build_single_pptx(project_dir, md_path, out_path, forced_lang=target_lang)
+        if res != 0:
+            rc = res
+    return rc
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build 16:9 Light-Mode Dance Storyboard PPTX")
-    parser.add_argument("project_dir", type=Path, help="Path to project directory containing storyboard.md")
-    parser.add_argument("--output", "-o", type=Path, default=None, help="Optional custom output .pptx path")
+    parser = argparse.ArgumentParser(description="Build 16:9 Light-Mode Dance Storyboard PPTX (KO / EN / JA)")
+    parser.add_argument("project_dir", type=Path, help="Path to project directory containing storyboard markdown files")
+    parser.add_argument(
+        "--lang",
+        choices=("all", "ko", "en", "ja"),
+        default="all",
+        help="Language version to build (default: all available versions)",
+    )
+    parser.add_argument("--output", "-o", type=Path, default=None, help="Optional custom output .pptx path (single lang)")
     args = parser.parse_args()
-    return build_storyboard_pptx(args.project_dir.resolve(), args.output.resolve() if args.output else None)
+    return build_storyboard_pptx(
+        args.project_dir.resolve(),
+        lang=args.lang,
+        output_path=args.output.resolve() if args.output else None,
+    )
 
 
 if __name__ == "__main__":
